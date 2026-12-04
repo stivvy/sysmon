@@ -1,5 +1,9 @@
+import threading
 import time
+from collections import deque
+
 import psutil
+
 
 def sample(prev_io):
     io = psutil.disk_io_counters()
@@ -9,11 +13,42 @@ def sample(prev_io):
         "cpu": psutil.cpu_percent(interval=None),
         "ram": psutil.virtual_memory().percent,
         "read_mb_s": round(read_mb, 2),
-        "write_mb_s": round(write_mb, 2)
+        "write_mb_s": round(write_mb, 2),
     }
     return stats, io
 
-if __name__ =="__main__":
+
+class Sampler(threading.Thread):
+    """Polls system stats in the background so the GUI never blocks."""
+
+    def __init__(self, interval=1.0, history=60):
+        super().__init__(daemon=True)
+        self.interval = interval
+        self.lock = threading.Lock()
+        self.stop_event = threading.Event()
+        self.cpu_hist = deque([0] * history, maxlen=history)
+        self.ram_hist = deque([0] * history, maxlen=history)
+        self.latest = {"cpu": 0, "ram": 0, "read_mb_s": 0, "write_mb_s": 0}
+
+    def run(self):
+        psutil.cpu_percent(interval=None)
+        prev = psutil.disk_io_counters()
+        while not self.stop_event.wait(self.interval):
+            stats, prev = sample(prev)
+            with self.lock:
+                self.latest = stats
+                self.cpu_hist.append(stats["cpu"])
+                self.ram_hist.append(stats["ram"])
+
+    def snapshot(self):
+        with self.lock:
+            return dict(self.latest), list(self.cpu_hist), list(self.ram_hist)
+
+    def stop(self):
+        self.stop_event.set()
+
+
+if __name__ == "__main__":
     psutil.cpu_percent(interval=None)
     prev = psutil.disk_io_counters()
     while True:
@@ -22,7 +57,7 @@ if __name__ =="__main__":
         print(
             f"{time.strftime('%H:%M:%S')} | "
             f"CPU {stats['cpu']:5.1f}% | "
-            f"RA, {stats['ram']:5.1f}% | "
+            f"RAM {stats['ram']:5.1f}% | "
             f"Disk R {stats['read_mb_s']} MB/s "
             f"W {stats['write_mb_s']} MB/s"
         )
