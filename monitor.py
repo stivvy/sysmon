@@ -4,6 +4,10 @@ from collections import deque
 
 import psutil
 
+import database
+
+THRESHOLD = 85
+
 
 def sample(prev_io):
     io = psutil.disk_io_counters()
@@ -29,6 +33,8 @@ class Sampler(threading.Thread):
         self.cpu_hist = deque([0] * history, maxlen=history)
         self.ram_hist = deque([0] * history, maxlen=history)
         self.latest = {"cpu": 0, "ram": 0, "read_mb_s": 0, "write_mb_s": 0}
+        self.over = {"cpu": False, "ram": False}
+        database.init_db()
 
     def run(self):
         psutil.cpu_percent(interval=None)
@@ -39,6 +45,22 @@ class Sampler(threading.Thread):
                 self.latest = stats
                 self.cpu_hist.append(stats["cpu"])
                 self.ram_hist.append(stats["ram"])
+            self.check_alerts(stats)
+
+    def check_alerts(self, stats):
+        for metric in ("cpu", "ram"):
+            value = stats[metric]
+            if value >= THRESHOLD and not self.over[metric]:
+                database.log_alert(metric.upper(), value)
+                with self.lock:
+                    self.over[metric] = True
+            elif value < THRESHOLD - 5 and self.over[metric]:
+                with self.lock:
+                    self.over[metric] = False
+
+    def active_alerts(self):
+        with self.lock:
+            return [m.upper() for m, on in self.over.items() if on]
 
     def snapshot(self):
         with self.lock:

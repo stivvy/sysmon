@@ -124,8 +124,8 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("System Monitor")
-        self.geometry("900x650")
-        self.minsize(700, 550)
+        self.geometry("900x700")
+        self.minsize(700, 600)
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
         self.current = "dashboard"
@@ -182,6 +182,12 @@ class App(ctk.CTk):
         self.canvas = FigureCanvasTkAgg(self.fig, master=main)
         self.canvas.get_tk_widget().grid(row=2, column=0, columnspan=2, sticky="nsew")
 
+        # Alert banner (Day 5)
+        self.banner = ctk.CTkLabel(
+            main, text="", corner_radius=6, font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.banner.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
         # Network page (same grid cell as the dashboard)
         self.network = NetworkPage(self)
         self.network.grid(row=0, column=1, sticky="nsew", padx=20, pady=20)
@@ -213,6 +219,15 @@ class App(ctk.CTk):
         self.cpu_line.set_ydata(cpu_hist)
         self.ram_line.set_ydata(ram_hist)
         self.canvas.draw_idle()
+
+        active = self.sampler.active_alerts()
+        if active:
+            self.banner.configure(
+                text="⚠ High usage: " + ", ".join(active), fg_color="#c0392b"
+            )
+        else:
+            self.banner.configure(text="", fg_color="transparent")
+
         self.after(1000, self.refresh)
 
     def refresh_network(self):
